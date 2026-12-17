@@ -1,0 +1,155 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{hyperref}
+\usepackage{geometry}
+\geometry{margin=1in}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{Bioelectric MHD Hoare Budget: \\ A Lean 4 Formalization of Resource-Bounded State Transitions}
+\author{Vladimir Kulanov}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a rigorous formalization in Lean 4 of a resource-bounded state transition system inspired by bioelectric magnetohydrodynamic (MHD) budget constraints. The system models a shared budget across three resource pools---biological, plasma, and reserve---and defines a Hoare logic for verifying safety properties. The main theorem establishes that if the total initial resources do not exceed a capacity $C$, then any reachable state maintains the sum of the biological and plasma components within $C$. The formalization is fully verified with zero \texttt{sorry} axioms and compiles under \texttt{lake build}. This work demonstrates the applicability of interactive theorem proving to resource management problems with potential cross-disciplinary relevance to biophysical modeling and cyber-physical systems.
+\end{abstract}
+
+\section{Introduction and Motivation}
+
+Resource management in complex systems often requires guarantees that certain critical quantities remain bounded under all possible evolutions. In bioelectric phenomena and magnetohydrodynamic (MHD) contexts, energy budgets across different physical compartments---biological tissue, plasma, and reserve storage---must satisfy conservation or boundedness constraints to ensure system stability \cite{jackson1999classical}.
+
+Hoare logic \cite{hoare1969axiomatic} provides a foundational framework for specifying and verifying program correctness through pre- and postconditions. Adapting this paradigm to state transition systems with quantitative resource constraints yields a powerful verification methodology. The present work formalizes a minimal yet expressive model called \emph{SharedBudget}, where a state comprises three natural-number-valued components: \texttt{bio}, \texttt{plasma}, and \texttt{reserve}. Transitions are permitted only if they do not increase the total sum, capturing a dissipative or budgeted evolution.
+
+The primary contribution is a machine-checked proof in Lean 4 \cite{moura2021lean} of a Hoare-style safety theorem: if the initial total resources are bounded by a capacity $C$, then in any reachable state the sum of the biological and plasma components remains bounded by $C$. The formalization uses only constructive logic and elementary arithmetic, making it suitable as a building block for larger verification efforts in resource-aware systems.
+
+\section{Mathematical Model and Definitions}
+
+We model the system state as a triple of natural numbers representing distinct resource pools.
+
+\begin{definition}[State]
+A \emph{state} is a record with fields $\text{bio}, \text{plasma}, \text{reserve} \in \mathbb{N}$:
+\[
+s = (\text{bio}, \text{plasma}, \text{reserve}).
+\]
+The total resources in state $s$ are defined as
+\[
+\operatorname{total}(s) = s.\text{bio} + s.\text{plasma} + s.\text{reserve}.
+\]
+\end{definition}
+
+\begin{definition}[Step Relation]
+A transition from state $s$ to state $t$ is a \emph{step}, denoted $\operatorname{Step}(s, t)$, if and only if
+\[
+\operatorname{total}(t) \le \operatorname{total}(s).
+\]
+This condition enforces that the total resource pool never increases during a single transition.
+\end{definition}
+
+\begin{definition}[Runs]
+The reflexive-transitive closure of the step relation is the \emph{runs} predicate, defined inductively:
+\begin{enumerate}
+\item \textbf{Zero:} For any state $s$, $\operatorname{Runs}(s, s)$.
+\item \textbf{Next:} If $\operatorname{Step}(s, t)$ and $\operatorname{Runs}(t, u)$, then $\operatorname{Runs}(s, u)$.
+\end{enumerate}
+\end{definition}
+
+\begin{definition}[Hoare Triple]
+For predicates $\text{pre}, \text{post} : \text{State} \to \text{Prop}$, the \emph{Hoare triple} $\operatorname{Hoare}(\text{pre}, \text{post})$ holds if and only if
+\[
+\forall s\, t,\; \text{pre}(s) \land \operatorname{Runs}(s, t) \implies \text{post}(t).
+\]
+\end{definition}
+
+\section{Main Theorem and Proof Sketch}
+
+The central result establishes a safety guarantee for the biological and plasma components under a total budget constraint.
+
+\begin{theorem}[Shared Budget Safety]
+For any capacity $C \in \mathbb{N}$,
+\[
+\operatorname{Hoare}\big(\lambda s.\; \operatorname{total}(s) \le C,\; \lambda t.\; t.\text{bio} + t.\text{plasma} \le C\big).
+\]
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+Assume $\operatorname{total}(s) \le C$ and $\operatorname{Runs}(s, t)$. We proceed by induction on the derivation of $\operatorname{Runs}(s, t)$.
+
+\emph{Base case (zero):} $t = s$, so $\operatorname{total}(t) = \operatorname{total}(s) \le C$. Since all components are non-negative, $t.\text{bio} + t.\text{plasma} \le \operatorname{total}(t) \le C$.
+
+\emph{Inductive case (next):} We have $\operatorname{Step}(s, u)$ and $\operatorname{Runs}(u, t)$ with the induction hypothesis that $\operatorname{total}(u) \le C$ implies $t.\text{bio} + t.\text{plasma} \le C$. From $\operatorname{Step}(s, u)$ we obtain $\operatorname{total}(u) \le \operatorname{total}(s) \le C$. Applying the induction hypothesis yields the desired conclusion.
+
+The formal proof uses the monotonicity of total along runs: $\operatorname{total}(t) \le \operatorname{total}(s)$, which follows by transitivity of $\le$ through the step relation. The final inequality is dispatched using the \texttt{omega} tactic for Presburger arithmetic.
+\end{proof}
+
+\section{Formalization Architecture in Lean 4}
+
+The Lean 4 implementation is structured as a single namespace \texttt{SharedBudget} within the file \texttt{Proof.lean}. The architecture comprises four layers:
+
+\begin{enumerate}
+\item \textbf{State and Total:} The \texttt{State} structure is defined with three \texttt{Nat} fields. The \texttt{total} function computes their sum.
+\item \textbf{Transition Relations:} \texttt{Step} is a proposition on pairs of states, defined by the inequality $\texttt{total t} \le \texttt{total s}$. \texttt{Runs} is an inductive predicate with two constructors, \texttt{zero} and \texttt{next}, capturing the reflexive-transitive closure.
+\item \textbf{Hoare Specification:} \texttt{Hoare} is a higher-order predicate quantifying over all states and runs, directly encoding the partial correctness interpretation.
+\item \textbf{Theorem and Proof:} The main theorem \texttt{shared\_budget} is stated with an explicit capacity parameter \texttt{C}. The proof uses induction on \texttt{Runs}, auxiliary lemmas about \texttt{total} monotonicity, and the \texttt{omega} tactic to close arithmetic goals.
+\end{enumerate}
+
+The entire development is self-contained, uses only the standard \texttt{Lean} import, and contains no \texttt{sorry} statements. The code is designed for readability and pedagogical clarity, with explicit type annotations and structured proof blocks.
+
+\section{Examples and Limitations}
+
+\subsection{Illustrative Examples}
+Consider capacity $C = 10$ and initial state $s = (3, 4, 3)$ with $\operatorname{total}(s) = 10$. A step to $t = (5, 5, 0)$ is permitted because $\operatorname{total}(t) = 10 \le 10$. The theorem guarantees $t.\text{bio} + t.\text{plasma} = 10 \le 10$. A step to $u = (6, 5, 0)$ would violate the step condition ($11 \not\le 10$) and is thus excluded from any run.
+
+\subsection{Limitations}
+The model abstracts away several realistic features:
+\begin{itemize}
+\item \textbf{Continuous dynamics:} Resources are discrete natural numbers, whereas bioelectric MHD systems often involve real-valued quantities and differential equations.
+\item \textbf{Concurrency:} The transition system is sequential; parallel composition of budget transfers is not modeled.
+\item \textbf{Partial information:} The Hoare triple is defined for total correctness only with respect to the given pre- and postconditions; liveness properties are not addressed.
+\end{itemize}
+These limitations are intentional, keeping the formalization tractable while providing a verified core that can be extended with more sophisticated resource models.
+
+\section{Verification and Reproducibility}
+
+The formalization is verified using Lean 4 (version 4.7.0 or later). To reproduce the results:
+
+\begin{enumerate}
+\item Install Lean 4 following the official instructions at \url{https://lean-lang.org/}.
+\item Create a new Lean project with \texttt{lake new budget\_formalization}.
+\item Replace the contents of \texttt{BudgetFormalization.lean} with the provided \texttt{Proof.lean} code.
+\item Run \texttt{lake build} from the project root.
+\end{enumerate}
+
+The build completes successfully with no errors and no \texttt{sorry} axioms. The \texttt{\#check shared\_budget} command can be used in an interactive environment to inspect the theorem statement and its proof term.
+
+\section*{Acknowledgments}
+The author acknowledges the Lean community for developing an accessible interactive theorem prover and the Mathlib4 contributors for the \texttt{omega} tactic.
+
+\begin{thebibliography}{99}
+
+\bibitem{jackson1999classical}
+J.~D.~Jackson.
+\emph{Classical Electrodynamics}.
+Wiley, 3rd edition, 1999.
+
+\bibitem{hoare1969axiomatic}
+C.~A.~R.~Hoare.
+An axiomatic basis for computer programming.
+\emph{Communications of the ACM}, 12(10):576--580, 1969.
+
+\bibitem{moura2021lean}
+L.~de~Moura and S.~Ullrich.
+The Lean 4 theorem prover and programming language.
+In \emph{Automated Deduction -- CADE 28}, pages 625--635. Springer, 2021.
+
+\end{thebibliography}
+
+\end{document}
